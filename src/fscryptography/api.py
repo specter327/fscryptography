@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import errno
 import hashlib
 import os
@@ -30,6 +31,46 @@ from .exceptions import (
     VerificationError,
 )
 from .manager import _exclusive_file_lock
+
+
+def _link_no_overwrite(source: Path, destination: Path) -> None:
+    """Create a hard link atomically without replacing an existing destination."""
+    link = getattr(os, "link", None)
+    if callable(link):
+        link(source, destination)
+        return
+
+    if os.name != "posix":
+        raise OSError(
+            errno.ENOSYS,
+            "La plataforma no expone una primitiva de enlace no-overwrite.",
+            os.fspath(destination),
+        )
+
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        native_link = libc.link
+    except (AttributeError, OSError) as exc:
+        raise OSError(
+            errno.ENOSYS,
+            "La biblioteca C no proporciona link(); no se puede publicar sin sobrescribir.",
+            os.fspath(destination),
+        ) from exc
+
+    native_link.argtypes = (ctypes.c_char_p, ctypes.c_char_p)
+    native_link.restype = ctypes.c_int
+    ctypes.set_errno(0)
+    result = native_link(
+        os.fsencode(source),
+        os.fsencode(destination),
+    )
+    if result != 0:
+        error_number = ctypes.get_errno() or errno.EIO
+        raise OSError(
+            error_number,
+            os.strerror(error_number),
+            os.fspath(destination),
+        )
 
 
 class _HashContext:
@@ -661,7 +702,7 @@ class Manager:
                         published = True
                     else:
                         try:
-                            os.link(transformed, destination)
+                            _link_no_overwrite(transformed, destination)
                         except FileExistsError as exc:
                             raise DestinationExistsError(
                                 f"El archivo de destino ya existe: {destination}",
