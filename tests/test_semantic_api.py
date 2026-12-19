@@ -49,6 +49,17 @@ def test_native_publication_fallback_is_atomic_and_never_overwrites(tmp_path, mo
     source.write_bytes(b"transformed")
     monkeypatch.setattr(api.os, "link", None, raising=False)
 
+    libc = api.ctypes.CDLL(None, use_errno=True)
+
+    class RenameFallbackLibC:
+        def link(self, source_path, destination_path):
+            api.ctypes.set_errno(api.errno.EPERM)
+            return -1
+
+        renameat2 = libc.renameat2
+
+    monkeypatch.setattr(api.ctypes, "CDLL", lambda *args, **kwargs: RenameFallbackLibC())
+
     api._publish_no_overwrite(source, destination)
 
     assert destination.read_bytes() == b"transformed"
