@@ -74,9 +74,10 @@ path = pathlib.Path(sys.argv[1])
 secret = key.encode(bytes(range(32)))
 
 with Manager(secret) as manager:
-    manager.file.encrypt.replace(path)
+    encrypted = manager.file.encrypt.replace(path)
     assert manager.backend_name == "ctypes"
-    manager.file.decrypt.replace(path)
+    restored = manager.file.decrypt.replace(encrypted)
+    assert restored == path
     assert manager.backend_name == "ctypes"
 
 assert path.read_bytes() == b"Manager integration through the bundled native backend."
