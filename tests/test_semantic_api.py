@@ -41,7 +41,7 @@ def test_semantic_api_encrypt_status_hash_and_decrypt(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="libc link fallback is POSIX-specific")
-def test_native_link_fallback_is_atomic_and_never_overwrites(tmp_path, monkeypatch):
+def test_native_publication_fallback_is_atomic_and_never_overwrites(tmp_path, monkeypatch):
     from fscryptography import api
 
     source = tmp_path / "temporary.bin"
@@ -49,7 +49,7 @@ def test_native_link_fallback_is_atomic_and_never_overwrites(tmp_path, monkeypat
     source.write_bytes(b"transformed")
     monkeypatch.setattr(api.os, "link", None, raising=False)
 
-    api._link_no_overwrite(source, destination)
+    api._publish_no_overwrite(source, destination)
 
     assert destination.read_bytes() == b"transformed"
     assert os.stat(source).st_ino == os.stat(destination).st_ino
