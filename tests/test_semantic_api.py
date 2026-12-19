@@ -9,6 +9,7 @@ import pytest
 from fscryptography import Manager, key
 from fscryptography.exceptions import (
     DestinationExistsError,
+    InvalidKeyError,
     InvalidOperationError,
     InvalidSuffixError,
 )
@@ -264,3 +265,19 @@ def test_decryption_of_verified_file_without_suffix_keeps_filename(tmp_path):
         restored = manager.file.decrypt.replace(source)
         assert restored == source
         assert restored.read_bytes() == original
+
+
+
+def test_invalid_key_or_suffix_change_preserves_manager_configuration():
+    original_key = key.generate()
+
+    with Manager(original_key) as manager:
+        with pytest.raises(InvalidKeyError):
+            manager.change_key("not valid base64")
+
+        assert manager.export_key() == original_key
+
+        with pytest.raises(InvalidSuffixError):
+            manager.change_suffix("../invalid")
+
+        assert manager.export_suffix() == Manager.DEFAULT_SUFFIX
