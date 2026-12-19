@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from fscryptography import Manager
+from fscryptography.manager import Manager
 
 
 MODULE_PATH = Path(__file__).with_name("ctypes_backend.py")
