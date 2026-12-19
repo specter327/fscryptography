@@ -25,6 +25,8 @@ __all__ = [
     "ReplaceError",
     "CleanupError",
     "DestinationExistsError",
+    "InvalidOperationError",
+    "InvalidSuffixError",
 ]
 
 _EXCEPTION_EXPORTS = {
@@ -45,6 +47,8 @@ _EXCEPTION_EXPORTS = {
     "ReplaceError",
     "CleanupError",
     "DestinationExistsError",
+    "InvalidOperationError",
+    "InvalidSuffixError",
 }
 
 __version__ = "0.3.0"
