@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import hashlib
+
+import pytest
+
+from fscryptography import Manager, key
+from fscryptography.exceptions import (
+    DestinationExistsError,
+    InvalidOperationError,
+    InvalidSuffixError,
+)
+
+
+def test_semantic_api_encrypt_status_hash_and_decrypt(tmp_path):
+    source = tmp_path / "document.bin"
+    original = b"semantic api round trip" * 8192
+    source.write_bytes(original)
+
+    with Manager(key.generate()) as manager:
+        expected_hash = hashlib.sha256(original).hexdigest()
+        assert manager.file.hash.sha256(source) == expected_hash
+
+        encrypted = manager.file.encrypt.replace(source)
+
+        assert encrypted == tmp_path / "document.bin.fscrypt"
+        assert encrypted.is_file()
+        assert not source.exists()
+        assert manager.file.status.is_encrypted(encrypted)
+        assert manager.file.status.verify_encrypted(encrypted)
+
+        restored = manager.file.decrypt.replace(encrypted)
+
+        assert restored == source
+        assert restored.read_bytes() == original
+        assert not manager.file.status.verify_encrypted(restored)
+
+
+def test_suffix_does_not_block_encryption_of_plaintext(tmp_path):
+    source = tmp_path / "already.named.fscrypt"
+    source.write_bytes(b"plaintext despite suffix")
+
+    with Manager(key.generate()) as manager:
+        result = manager.file.encrypt.replace(source)
+
+        assert result == source
+        assert manager.file.status.is_encrypted(result)
+        assert manager.file.status.verify_encrypted(result)
+
+
+def test_encryption_rejects_content_already_encrypted_without_suffix(tmp_path):
+    source = tmp_path / "opaque.data"
+
+    with Manager(key.generate(), suffix=None) as manager:
+        source.write_bytes(b"payload")
+        manager.file.encrypt.replace(source, replace_suffix=False)
+
+        with pytest.raises(InvalidOperationError):
+            manager.file.encrypt.replace(source, replace_suffix=False)
+
+
+def test_encryption_rejects_verified_ciphertext_even_when_suffix_is_present(
+    tmp_path,
+):
+    source = tmp_path / "payload.fscrypt"
+    source.write_bytes(b"payload")
+
+    with Manager(key.generate()) as manager:
+        manager.file.encrypt.replace(source)
+
+        with pytest.raises(InvalidOperationError):
+            manager.file.encrypt.replace(source)
+
+
+def test_decryption_requires_valid_ciphertext_not_a_suffix(tmp_path):
+    source = tmp_path / "not-really-encrypted.fscrypt"
+    source.write_bytes(b"plain text")
+
+    with Manager(key.generate()) as manager:
+        with pytest.raises(InvalidOperationError):
+            manager.file.decrypt.replace(source)
+
+        assert source.read_bytes() == b"plain text"
+
+
+def test_destination_collision_is_detected_before_transformation(tmp_path):
+    source = tmp_path / "document.bin"
+    destination = tmp_path / "document.bin.fscrypt"
+    original = b"preserve source"
+    source.write_bytes(original)
+    destination.write_bytes(b"preserve destination")
+
+    with Manager(key.generate()) as manager:
+        with pytest.raises(DestinationExistsError):
+            manager.file.encrypt.replace(source)
+
+    assert source.read_bytes() == original
+    assert destination.read_bytes() == b"preserve destination"
+
+
+def test_manager_key_and_suffix_management(tmp_path):
+    first_key = key.generate()
+    second_key = key.generate()
+
+    with Manager(first_key) as manager:
+        assert manager.export_key() == first_key
+        assert manager.export_suffix() == Manager.DEFAULT_SUFFIX
+
+        manager.change_key(second_key)
+        assert manager.export_key() == second_key
+
+        manager.change_suffix("encrypted")
+        assert manager.export_suffix() == "encrypted"
+
+        manager.change_suffix(None)
+        assert manager.export_suffix() is None
+
+
+@pytest.mark.parametrize("suffix", ["", ".", "..", ".hidden", "a/b", "a\\b"])
+def test_invalid_suffix_is_rejected(suffix):
+    with pytest.raises(InvalidSuffixError):
+        Manager(key.generate(), suffix=suffix)
+
+
+def test_closed_manager_rejects_operations(tmp_path):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"payload")
+    manager = Manager(key.generate())
+    manager.close()
+
+    with pytest.raises(RuntimeError):
+        manager.file.hash.sha256(source)
+
+    with pytest.raises(RuntimeError):
+        manager.export_key()
