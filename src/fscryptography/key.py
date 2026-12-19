@@ -8,9 +8,9 @@ import secrets
 KEY_SIZE = 32
 
 
-def generate() -> bytes:
-    """Genera una clave criptográfica aleatoria de 32 bytes."""
-    return secrets.token_bytes(KEY_SIZE)
+def generate() -> str:
+    """Genera una clave aleatoria de 32 bytes y la devuelve en Base64."""
+    return encode(secrets.token_bytes(KEY_SIZE))
 
 
 def encode(secret_key: bytes) -> str:
