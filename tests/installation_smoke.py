@@ -16,7 +16,7 @@ secret = key.generate()
 assert isinstance(secret, str)
 assert len(key.decode(secret)) == 32
 
-original = b"fscryptography clean-install smoke test\\x00\\xff" * 4096
+original = b"fscryptography clean-install smoke test\x00\xff" * 4096
 
 with tempfile.TemporaryDirectory(prefix="fscryptography-install-") as directory:
     target = Path(directory) / "payload.bin"
