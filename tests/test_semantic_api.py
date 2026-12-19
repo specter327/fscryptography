@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import threading
 
 import pytest
 
@@ -133,3 +134,67 @@ def test_closed_manager_rejects_operations(tmp_path):
 
     with pytest.raises(RuntimeError):
         manager.export_key()
+
+
+
+def test_change_key_waits_for_active_transformation(tmp_path):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"payload")
+    transformation_started = threading.Event()
+    allow_transformation_to_finish = threading.Event()
+    key_change_finished = threading.Event()
+    failures = []
+
+    class BlockingBackend:
+        def verify_file(self, path, secret):
+            return Path(path).name == "transformed.tmp"
+
+        def encrypt_file(self, input_path, output_path, secret):
+            transformation_started.set()
+            if not allow_transformation_to_finish.wait(timeout=5):
+                raise TimeoutError("test did not release the transformation")
+            Path(output_path).write_bytes(b"encrypted")
+
+        def decrypt_file(self, input_path, output_path, secret):
+            raise AssertionError("Unexpected decryption")
+
+        def close(self):
+            pass
+
+    manager = Manager(key.generate(), backend_factory=BlockingBackend)
+
+    def encrypt():
+        try:
+            manager.file.encrypt.replace(source, replace_suffix=False)
+        except BaseException as exc:
+            failures.append(exc)
+
+    def change_key():
+        try:
+            manager.change_key(key.generate())
+        except BaseException as exc:
+            failures.append(exc)
+        finally:
+            key_change_finished.set()
+
+    operation_thread = threading.Thread(target=encrypt)
+    key_thread = threading.Thread(target=change_key)
+
+    operation_thread.start()
+    assert transformation_started.wait(timeout=2)
+
+    key_thread.start()
+    assert not key_change_finished.wait(timeout=0.1)
+
+    allow_transformation_to_finish.set()
+    operation_thread.join(timeout=5)
+    key_thread.join(timeout=5)
+
+    try:
+        assert not operation_thread.is_alive()
+        assert not key_thread.is_alive()
+        assert failures == []
+        assert key_change_finished.is_set()
+        assert source.read_bytes() == b"encrypted"
+    finally:
+        manager.close()
