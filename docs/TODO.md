@@ -86,3 +86,47 @@ File operations receive a filesystem resource path.
 - Inspect the current implementation before changing it. Some requirements may already be partially implemented.
 - Update public exports, type annotations, documentation, and tests consistently with the final API.
 - Preserve compatibility only where it is deliberate; do not let legacy names dictate the new public design.
+
+## 3. Separate file transformation strategies
+
+Separate the cryptographic transformation from the strategy used to apply its result to the filesystem. Model these semantics through object relationships in the public API.
+
+### Intended API
+
+Expose transformation strategies below each file operation:
+
+```python
+manager.file.encrypt.in_place(...)
+manager.file.decrypt.in_place(...)
+
+# Future strategy
+manager.file.encrypt.replace(...)
+manager.file.decrypt.replace(...)
+```
+
+- `encrypt` and `decrypt` identify the cryptographic transformation.
+- `in_place` and `replace` identify how the transformed result is applied to the filesystem.
+- Keep the strategies symmetric between encryption and decryption.
+- Do not make consumers select a strategy through boolean flags or unrelated compound function names.
+
+### In-place strategy: implement first
+
+- Add the explicit `manager.file.encrypt.in_place(...)` and `manager.file.decrypt.in_place(...)` API.
+- Preserve the original file's logical path.
+- Implement the transformation through a temporary output and publish it by replacing the original only after successful completion and verification.
+- Do not interpret `in_place` as writing transformed bytes directly over the original file while processing.
+- The current implementation already follows this in-place strategy internally through `Manager._transform_in_place()`; the pending work is to expose it explicitly through the new semantic API.
+
+### Replace strategy: future work
+
+- Reserve `manager.file.encrypt.replace(...)` and `manager.file.decrypt.replace(...)` for a separate destination-oriented strategy.
+- This strategy produces and publishes a destination distinct from the source.
+- Handling of the original source (retain, rename, or remove) must be an explicit policy of that strategy, not an implicit side effect.
+- Do not implement this strategy as part of the initial in-place API update.
+
+### Strategy requirements
+
+- Evaluate filesystem capabilities and guarantees against the selected strategy, not merely against the fact that a file can be encrypted or decrypted.
+- Keep transformation format and cryptographic semantics independent of the filesystem strategy.
+- Preserve the separation of responsibilities: `fscryptography` implements file transformation strategies; `fsresource-tree` exposes filesystem capabilities and guarantees; `rware` selects and orchestrates the strategy.
+
