@@ -107,8 +107,9 @@ manager.file.decrypt.replace(path, replace_suffix=True)
 - Read the original file, either as a whole or in blocks.
 - Transform the content and write the result to a separate temporary file.
 - Complete transformation and required authentication/integrity checks before publication.
-- Atomically replace the original path with the completed temporary output.
-- Retain the original unchanged if transformation fails before publication.
+- When the destination is the original path, atomically replace that path with the completed temporary output.
+- When the filename changes, publish to the distinct destination without overwriting and remove the original only after publication succeeds; this two-path transition is not a single atomic operation.
+- Retain the original unchanged if transformation or destination publication fails.
 - Use an appropriate same-filesystem temporary location when required for atomic replacement.
 - Treat durability synchronization and temporary-resource cleanup as separate guarantees that must be handled and reported.
 
@@ -125,7 +126,7 @@ replace(path, replace_suffix: bool = True)
 - For decryption, when `replace_suffix=True`, remove the configured suffix from the encrypted filename after successful decryption, if that suffix is present. For example, `document.pdf.fscrypt` becomes `document.pdf`.
 - When `replace_suffix=False`, decryption retains the encrypted filename even though its content has been decrypted.
 - The suffix operation changes the destination filename, not the cryptographic content format. It must be coordinated with the successful replacement so that a failed transformation does not leave a misleading filename or lose the original.
-- The consumer is responsible for maintaining consistency between the configured suffix, the `replace_suffix` option, and the actual cryptographic state. Disabling renaming or using a custom convention can intentionally produce filenames that do not reflect the content state.
+- The suffix is a naming convention, never proof of cryptographic state. A suffix must not block encryption when the content does not verify. The consumer is responsible for maintaining consistency between the configured suffix, the `replace_suffix` option, and the actual cryptographic state.
 - Define behavior for collisions, paths whose names do not end with the configured suffix during decryption, and cases where no suffix is configured. Do not silently overwrite an unrelated destination.
 
 ### `in_place` scope
