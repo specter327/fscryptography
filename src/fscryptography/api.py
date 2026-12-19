@@ -591,12 +591,27 @@ class Manager:
                     current_digest, current_signature = self._digest_path(
                         source, operation
                     )
+                    try:
+                        final_source_info = source.lstat()
+                    except OSError as exc:
+                        raise VerificationError(
+                            f"El origen dejó de estar disponible durante la verificación: {exc}",
+                            operation=operation,
+                            stage="verify_source_after",
+                            path=source,
+                            source=source,
+                            destination=destination,
+                            errno=exc.errno,
+                        ) from exc
+
                     if (
-                        current_signature != original_signature
+                        not stat.S_ISREG(final_source_info.st_mode)
+                        or current_signature != original_signature
+                        or current_signature != self._signature(final_source_info)
                         or current_digest != original_digest
                     ):
                         raise VerificationError(
-                            "El contenido del origen cambió durante la transformación.",
+                            "La identidad o el contenido del origen cambió durante la transformación.",
                             operation=operation,
                             stage="verify_source_content",
                             path=source,
