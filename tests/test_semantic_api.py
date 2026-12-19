@@ -52,11 +52,12 @@ def test_native_publication_fallback_is_atomic_and_never_overwrites(tmp_path, mo
     libc = api.ctypes.CDLL(None, use_errno=True)
 
     class RenameFallbackLibC:
+        def __init__(self):
+            self.renameat2 = libc.renameat2
+
         def link(self, source_path, destination_path):
             api.ctypes.set_errno(api.errno.EPERM)
             return -1
-
-        renameat2 = libc.renameat2
 
     monkeypatch.setattr(api.ctypes, "CDLL", lambda *args, **kwargs: RenameFallbackLibC())
 
