@@ -278,9 +278,24 @@ class Manager:
                 source=target,
             )
         digest, signature = self._digest_path(target, "hash")
-        if signature != self._signature(info):
+        try:
+            final_info = target.lstat()
+        except OSError as exc:
             raise VerificationError(
-                "El archivo cambió durante el cálculo del hash.",
+                f"El archivo dejó de estar disponible durante el cálculo del hash: {exc}",
+                operation="hash",
+                stage="verify_source_after",
+                path=target,
+                source=target,
+                errno=exc.errno,
+            ) from exc
+        if (
+            not stat.S_ISREG(final_info.st_mode)
+            or signature != self._signature(info)
+            or signature != self._signature(final_info)
+        ):
+            raise VerificationError(
+                "La identidad o el contenido del archivo cambió durante el cálculo del hash.",
                 operation="hash",
                 stage="verify_source_identity",
                 path=target,
