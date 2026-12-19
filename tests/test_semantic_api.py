@@ -248,3 +248,19 @@ def test_destination_created_during_transform_is_never_overwritten(tmp_path):
 
     assert source.read_bytes() == original
     assert destination.read_bytes() == foreign_content
+
+
+
+def test_decryption_of_verified_file_without_suffix_keeps_filename(tmp_path):
+    source = tmp_path / "opaque.data"
+    original = b"ciphertext with no filename marker"
+
+    with Manager(key.generate(), suffix=None) as manager:
+        source.write_bytes(original)
+        encrypted = manager.file.encrypt.replace(source)
+        assert encrypted == source
+        assert manager.file.status.verify_encrypted(source)
+
+        restored = manager.file.decrypt.replace(source)
+        assert restored == source
+        assert restored.read_bytes() == original
