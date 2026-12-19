@@ -106,6 +106,14 @@ class DestinationExistsError(OperationError, FileExistsError):
     """
 
 
+class InvalidOperationError(OperationError):
+    """La operación solicitada contradice el estado criptográfico del archivo."""
+
+
+class InvalidSuffixError(OperationError, ValueError):
+    """El sufijo configurado no es válido."""
+
+
 class InvalidFileError(OperationError):
     """El archivo no tiene un formato válido o está corrupto."""
 
