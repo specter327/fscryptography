@@ -24,10 +24,11 @@ manager.change_key(new_key: str)
 - `manager.export_key()` returns the current key encoded in Base64.
 - `manager.change_key(new_key)` accepts a Base64-encoded key and updates the manager's internal key.
 
-### Internal representation: binary bytes
+### Internal representation: mutable binary key
 
-- Decode the Base64 key when it enters the manager.
-- Keep the internal key as `bytes` for cryptographic processing.
+- Decode the Base64 key once when it enters the manager.
+- Keep the manager-owned key in a mutable `bytearray` so `close()` can overwrite that buffer.
+- Convert to `bytes` only at the backend boundary for cryptographic processing.
 - Encode the key when it leaves the public API.
 - Avoid repeated Base64 conversions during cryptographic operations.
 - Consumers should not need to know or manipulate the binary representation.
@@ -69,7 +70,7 @@ manager.file.decrypt.replace(...)
 - `manager.file` exposes operations that act on filesystem files within that context.
 - File operations use concise semantic names: `encrypt`, `decrypt`, and `hash`.
 - The manager owns the cryptographic context, so consumers should not need to pass the key or recreate the context for every operation.
-- Each cryptographic operation exposes its filesystem transformation strategies as semantic members, such as `replace` and `in_place`.
+- The initial public API exposes `replace` as the filesystem transformation strategy. `in_place` is explicitly out of scope.
 - Review and replace the current public naming where appropriate; avoid retaining compound underscore-based names as the primary interface.
 
 ### Path handling
@@ -87,22 +88,19 @@ The filesystem write strategy determines where transformed bytes are written. Pr
 
 ### Target API
 
-The primary target API is:
+The initial public API exposes:
 
 ```python
 manager.file.encrypt.replace(path, replace_suffix=True)
 manager.file.decrypt.replace(path, replace_suffix=True)
-
-# Alternative direct-write strategy
-manager.file.encrypt.in_place(path)
-manager.file.decrypt.in_place(path)
 ```
 
 - `encrypt` and `decrypt` identify the cryptographic transformation.
-- `replace` and `in_place` identify how transformed bytes are applied to the original file.
-- Keep the strategies symmetric between encryption and decryption.
+- `replace` identifies the publication strategy.
+- The API does not expose `in_place` in its initial version.
 - Do not make consumers select a strategy through boolean flags, except for the explicitly defined `replace_suffix` option controlling filename changes.
-- The current implementation uses the `replace` strategy: it writes to a separate temporary file and replaces the original only after successful transformation and verification. The original path is retained unless the optional suffix behavior changes its filename.
+- The implementation transforms into a separate temporary file and publishes only after successful transformation and source-stability verification.
+- When the destination is the original path, publication uses atomic replacement. When the filename changes, the destination is published without overwriting and the source is removed only after publication succeeds; this two-path transition is not a single atomic filesystem operation.
 
 ### `replace` strategy
 
@@ -130,20 +128,15 @@ replace(path, replace_suffix: bool = True)
 - The consumer is responsible for maintaining consistency between the configured suffix, the `replace_suffix` option, and the actual cryptographic state. Disabling renaming or using a custom convention can intentionally produce filenames that do not reflect the content state.
 - Define behavior for collisions, paths whose names do not end with the configured suffix during decryption, and cases where no suffix is configured. Do not silently overwrite an unrelated destination.
 
-### `in_place` strategy
+### `in_place` scope
 
-- Read and write directly against the original file.
-- Do not create a temporary file or a second filesystem output.
-- Do not describe this strategy as atomic or transactional.
-- An interruption or I/O failure may leave the original partially transformed or unusable.
-- Handle changes in output size explicitly; authenticated encryption adds framing and authentication overhead, while decryption removes it.
-- Prove that the write order cannot overwrite input bytes that have not yet been read. A naive forward read/transform/write loop is not necessarily safe.
-- Python append modes (`a`/`ab`) append to the end and do not implement overwriting. Direct random-access modification requires explicit offset management and final-length handling.
-- Treat this as a distinct strategy, not as another name for the current temporary-file implementation.
+Direct modification of the original file is not part of the initial public API.
+It must not be exposed as an alias for `replace`. Reconsider it only through
+a separate design and safety review.
 
 ### Whole-file and block-based processing
 
-Both filesystem strategies may need whole-file or block-based processing, subject to the cryptographic format and the safety requirements of the selected write strategy.
+The `replace` strategy uses block-based processing, subject to the cryptographic format and publication-safety requirements.
 
 - Whole-file processing can reduce Python-level loop and I/O-call overhead, and may be competitive for small files. Its memory consumption grows with input and output size, making it unsuitable as a universal default.
 - Block-based processing bounds memory use and supports large files. Very small blocks add iteration, I/O, and per-message cryptographic overhead; very large blocks increase memory pressure.
@@ -171,7 +164,7 @@ Add a status interface that exposes two independent checks. The configured filen
 Extend the intended constructor signature:
 
 ```python
-fscryptography.Manager(key: str, suffix: str = "fscrypt")
+fscryptography.Manager(key: str, suffix: str | None = Manager.DEFAULT_SUFFIX)
 ```
 
 - `key` remains the Base64-encoded public key representation.
@@ -186,7 +179,7 @@ fscryptography.Manager(key: str, suffix: str = "fscrypt")
 Expose explicit methods to inspect and change the manager's configured suffix:
 
 ```python
-manager.change_suffix(new_suffix: str)
+manager.change_suffix(new_suffix: str | None)
 manager.export_suffix() -> str | None
 ```
 
@@ -211,7 +204,7 @@ manager.file.status.verify_encrypted(path) -> bool
 - Do not open, read, parse, or inspect the file content.
 - Return `True` when the configured marker is present in the filename; otherwise return `False`.
 - This is a filename-convention check only. It does not establish that the file is encrypted, valid, intact, or decryptable.
-- Define the result when no suffix is configured; a missing marker configuration must not be mistaken for proof that a file is encrypted.
+- When no suffix is configured, return `False`; a missing marker configuration must not be mistaken for proof that a file is encrypted.
 
 #### `verify_encrypted(path)`
 
@@ -219,8 +212,8 @@ manager.file.status.verify_encrypted(path) -> bool
 - Do not use the filename marker as evidence; verification must be based on the content.
 - Validate the format sufficiently to distinguish a valid encrypted stream from plaintext, malformed data, truncated data, and unsupported formats.
 - Account for the authenticated structure of the current SecretStream format. Merely matching a magic header or file prefix is not sufficient to claim that the complete encrypted content is valid.
-- Define whether full verification requires the manager's key and ensure that authenticated segments and the final stream marker are checked without publishing plaintext.
-- Return a boolean status; document how filesystem errors and unsupported formats are handled so that operational failures are not silently misreported as a negative verification result.
+- Full verification requires the manager's key and checks every authenticated segment and the final stream marker without writing plaintext to disk.
+- Return `False` for malformed, truncated, unsupported, or unauthenticated content. Propagate operational filesystem errors rather than converting them to `False`.
 
 The two methods answer different questions and must not be used as substitutes for one another: `is_encrypted` checks the configured name marker, while `verify_encrypted` checks the cryptographic file content.
 
@@ -252,7 +245,7 @@ Once the new API has been implemented, tested, and stabilized, migrate the consu
 - `fscryptography` remains responsible for cryptographic operations, file-content hashing, cryptographic format validation, and the implementation of its file transformation strategies.
 - `rware` remains responsible for application-level orchestration, CLI/web interfaces, workflow policy, and the `AssuranceEngine`. The `AssuranceEngine` must not be moved into either library.
 - Update `AssuranceEngine` to use the new file hash and status/verification interfaces where appropriate. Its design must distinguish content equality, cryptographic-format/authentication verification, and filename-marker conventions; these checks provide different guarantees and must not be conflated.
-- Update `rware` to use the new Base64 key contract, manager configuration, explicit `replace`/`in_place` strategies, suffix behavior, and status interfaces as applicable.
+- Update `rware` to use the new Base64 key contract, manager configuration, the `replace` strategy, suffix behavior, and status interfaces as applicable.
 - Keep `fsresource-tree` independent of cryptography and content IO. It must not acquire responsibilities that belong to `fscryptography` or `rware`.
 - Keep `fscryptography` independent of `fsresource-tree`; file operations resolve and handle paths within `fscryptography` itself.
 - Do not migrate consumers against an API that is still changing. Stabilize and validate the library contract first.
