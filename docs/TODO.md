@@ -90,8 +90,8 @@ The filesystem write strategy determines where transformed bytes are written. Pr
 The primary target API is:
 
 ```python
-manager.file.encrypt.replace(path)
-manager.file.decrypt.replace(path)
+manager.file.encrypt.replace(path, replace_suffix=True)
+manager.file.decrypt.replace(path, replace_suffix=True)
 
 # Alternative direct-write strategy
 manager.file.encrypt.in_place(path)
@@ -101,8 +101,8 @@ manager.file.decrypt.in_place(path)
 - `encrypt` and `decrypt` identify the cryptographic transformation.
 - `replace` and `in_place` identify how transformed bytes are applied to the original file.
 - Keep the strategies symmetric between encryption and decryption.
-- Do not make consumers select a strategy through boolean flags.
-- The current implementation uses the `replace` strategy: it writes to a separate temporary file and replaces the original only after successful transformation and verification. The original path is retained; the caller does not provide a separate destination path.
+- Do not make consumers select a strategy through boolean flags, except for the explicitly defined `replace_suffix` option controlling filename changes.
+- The current implementation uses the `replace` strategy: it writes to a separate temporary file and replaces the original only after successful transformation and verification. The original path is retained unless the optional suffix behavior changes its filename.
 
 ### `replace` strategy
 
@@ -113,6 +113,22 @@ manager.file.decrypt.in_place(path)
 - Retain the original unchanged if transformation fails before publication.
 - Use an appropriate same-filesystem temporary location when required for atomic replacement.
 - Treat durability synchronization and temporary-resource cleanup as separate guarantees that must be handled and reported.
+
+### Configurable filename suffix during replacement
+
+Both replacement operations accept:
+
+```python
+replace(path, replace_suffix: bool = True)
+```
+
+- When `replace_suffix=True`, encryption appends the manager's configured suffix to the original filename. For example, `document.pdf` becomes `document.pdf.fscrypt` when the configured suffix is `"fscrypt"`.
+- When `replace_suffix=False`, encryption retains the original filename, for example `document.pdf` remains `document.pdf`.
+- For decryption, when `replace_suffix=True`, remove the configured suffix from the encrypted filename after successful decryption, if that suffix is present. For example, `document.pdf.fscrypt` becomes `document.pdf`.
+- When `replace_suffix=False`, decryption retains the encrypted filename even though its content has been decrypted.
+- The suffix operation changes the destination filename, not the cryptographic content format. It must be coordinated with the successful replacement so that a failed transformation does not leave a misleading filename or lose the original.
+- The consumer is responsible for maintaining consistency between the configured suffix, the `replace_suffix` option, and the actual cryptographic state. Disabling renaming or using a custom convention can intentionally produce filenames that do not reflect the content state.
+- Define behavior for collisions, paths whose names do not end with the configured suffix during decryption, and cases where no suffix is configured. Do not silently overwrite an unrelated destination.
 
 ### `in_place` strategy
 
@@ -165,6 +181,21 @@ fscryptography.Manager(key: str, suffix: str = "fscrypt")
 - A custom marker is a consumer-managed convention. The consumer is responsible for keeping it consistent with actual file transformations; an inconsistent marker can mislead the consumer and produce false status results.
 - Marker configuration must remain independent of the cryptographic file format.
 
+### Suffix management
+
+Expose explicit methods to inspect and change the manager's configured suffix:
+
+```python
+manager.change_suffix(new_suffix: str)
+manager.export_suffix() -> str | None
+```
+
+- `change_suffix(new_suffix)` updates the suffix used by subsequent status checks and replacement operations. It changes configuration only; it does not rename existing files.
+- `export_suffix()` returns the currently configured suffix, or `None` when no suffix is configured.
+- Keep the suffix configuration centralized in the manager so `manager.file.status` and `manager.file.encrypt/decrypt.replace` use the same value.
+- Define validation and normalization rules, including whether separators are supplied by the caller or managed by the library.
+- A consumer changing the suffix is responsible for keeping existing filenames and future operations consistent with the new convention.
+
 ### Status API
 
 The target interface is:
@@ -180,6 +211,7 @@ manager.file.status.verify_encrypted(path) -> bool
 - Do not open, read, parse, or inspect the file content.
 - Return `True` when the configured marker is present in the filename; otherwise return `False`.
 - This is a filename-convention check only. It does not establish that the file is encrypted, valid, intact, or decryptable.
+- Define the result when no suffix is configured; a missing marker configuration must not be mistaken for proof that a file is encrypted.
 
 #### `verify_encrypted(path)`
 
