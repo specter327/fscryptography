@@ -146,6 +146,52 @@ Both filesystem strategies may need whole-file or block-based processing, subjec
 
 See [FILE_TRANSFORMATION.md](FILE_TRANSFORMATION.md) for the detailed strategy definitions, processing trade-offs, and implementation constraints.
 
+## 4. File status checks and configurable marker suffix
+
+Add a status interface that exposes two independent checks. The configured filename marker is a workflow convention; it must not be treated as proof of the cryptographic state of the file.
+
+### Manager configuration
+
+Extend the intended constructor signature:
+
+```python
+fscryptography.Manager(key: str, suffix: str = "fscrypt")
+```
+
+- `key` remains the Base64-encoded public key representation.
+- `suffix` configures the filename suffix used as the encryption marker.
+- If the consumer omits `suffix`, use `"fscrypt"` by default.
+- The marker suffix is optional configuration: consumers may choose a different suffix. Define and document consistently how the configured value maps to the filename marker (including separator/leading-dot handling).
+- A custom marker is a consumer-managed convention. The consumer is responsible for keeping it consistent with actual file transformations; an inconsistent marker can mislead the consumer and produce false status results.
+- Marker configuration must remain independent of the cryptographic file format.
+
+### Status API
+
+The target interface is:
+
+```python
+manager.file.status.is_encrypted(path) -> bool
+manager.file.status.verify_encrypted(path) -> bool
+```
+
+#### `is_encrypted(path)`
+
+- Check only whether the file's name ends with the configured marker suffix.
+- Do not open, read, parse, or inspect the file content.
+- Return `True` when the configured marker is present in the filename; otherwise return `False`.
+- This is a filename-convention check only. It does not establish that the file is encrypted, valid, intact, or decryptable.
+
+#### `verify_encrypted(path)`
+
+- Inspect the file content to determine whether it conforms to the encrypted-file format produced by this library.
+- Do not use the filename marker as evidence; verification must be based on the content.
+- Validate the format sufficiently to distinguish a valid encrypted stream from plaintext, malformed data, truncated data, and unsupported formats.
+- Account for the authenticated structure of the current SecretStream format. Merely matching a magic header or file prefix is not sufficient to claim that the complete encrypted content is valid.
+- Define whether full verification requires the manager's key and ensure that authenticated segments and the final stream marker are checked without publishing plaintext.
+- Return a boolean status; document how filesystem errors and unsupported formats are handled so that operational failures are not silently misreported as a negative verification result.
+
+The two methods answer different questions and must not be used as substitutes for one another: `is_encrypted` checks the configured name marker, while `verify_encrypted` checks the cryptographic file content.
+
 ## Implementation notes
 
 - Inspect the current implementation before changing it. Some requirements may already be partially implemented.
