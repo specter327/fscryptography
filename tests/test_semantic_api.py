@@ -52,12 +52,14 @@ def test_native_publication_fallback_is_atomic_and_never_overwrites(tmp_path, mo
     api._publish_no_overwrite(source, destination)
 
     assert destination.read_bytes() == b"transformed"
-    assert os.stat(source).st_ino == os.stat(destination).st_ino
+    assert not source.exists()
 
+    source.write_bytes(b"second transformed")
     destination.write_bytes(b"foreign")
     with pytest.raises(FileExistsError):
-        api._link_no_overwrite(source, destination)
+        api._publish_no_overwrite(source, destination)
 
+    assert source.read_bytes() == b"second transformed"
     assert destination.read_bytes() == b"foreign"
 
 
