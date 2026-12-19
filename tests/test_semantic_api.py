@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import threading
 from pathlib import Path
 
@@ -37,6 +38,27 @@ def test_semantic_api_encrypt_status_hash_and_decrypt(tmp_path):
         assert restored == source
         assert restored.read_bytes() == original
         assert not manager.file.status.verify_encrypted(restored)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="libc link fallback is POSIX-specific")
+def test_native_link_fallback_is_atomic_and_never_overwrites(tmp_path, monkeypatch):
+    from fscryptography import api
+
+    source = tmp_path / "temporary.bin"
+    destination = tmp_path / "published.bin"
+    source.write_bytes(b"transformed")
+    monkeypatch.setattr(api.os, "link", None, raising=False)
+
+    api._link_no_overwrite(source, destination)
+
+    assert destination.read_bytes() == b"transformed"
+    assert os.stat(source).st_ino == os.stat(destination).st_ino
+
+    destination.write_bytes(b"foreign")
+    with pytest.raises(FileExistsError):
+        api._link_no_overwrite(source, destination)
+
+    assert destination.read_bytes() == b"foreign"
 
 
 def test_suffix_does_not_block_encryption_of_plaintext(tmp_path):
