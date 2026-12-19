@@ -229,3 +229,34 @@ The two methods answer different questions and must not be used as substitutes f
 - Inspect the current implementation before changing it. Some requirements may already be partially implemented.
 - Update public exports, type annotations, documentation, and tests consistently with the final API.
 - Preserve compatibility only where it is deliberate; do not let legacy names dictate the new public design.
+
+
+## 5. Migrate consumers to the new public API
+
+The semantic, object-oriented API and explicit filesystem transformation strategies defined above are the target public contract for `fscryptography`. This is a deliberate evolution of the library's public interface, not merely an internal refactor or a naming cleanup.
+
+Once the new API has been implemented, tested, and stabilized, migrate the consumers of `fscryptography` to that contract.
+
+### Implementation and migration order
+
+1. Finalize the public API contracts and unresolved behavior documented in this TODO.
+2. Implement the new API in `fscryptography`, preserving the valuable internal guarantees of the current implementation where applicable: bounded-memory SecretStream processing, backend separation, locking, source-stability checks, temporary-file publication, atomic replacement, and specialized exceptions.
+3. Add and run comprehensive tests for the new API, including failure handling, path resolution, key and suffix management, status verification, and each supported transformation strategy.
+4. Validate the implementation on Termux/Android and on the other platforms explicitly supported by the project. Do not claim support for an unvalidated platform.
+5. Migrate `rware` and its `AssuranceEngine` to the stabilized API.
+6. Review and migrate any other consumers, examples, and integrations that depend on the previous public contract.
+7. Update dependency pins, package metadata, documentation, examples, type annotations, exports, and tests so that all consumers target mutually compatible revisions.
+
+### Consumer responsibilities
+
+- `fscryptography` remains responsible for cryptographic operations, file-content hashing, cryptographic format validation, and the implementation of its file transformation strategies.
+- `rware` remains responsible for application-level orchestration, CLI/web interfaces, workflow policy, and the `AssuranceEngine`. The `AssuranceEngine` must not be moved into either library.
+- Update `AssuranceEngine` to use the new file hash and status/verification interfaces where appropriate. Its design must distinguish content equality, cryptographic-format/authentication verification, and filename-marker conventions; these checks provide different guarantees and must not be conflated.
+- Update `rware` to use the new Base64 key contract, manager configuration, explicit `replace`/`in_place` strategies, suffix behavior, and status interfaces as applicable.
+- Keep `fsresource-tree` independent of cryptography and content IO. It must not acquire responsibilities that belong to `fscryptography` or `rware`.
+- Keep `fscryptography` independent of `fsresource-tree`; file operations resolve and handle paths within `fscryptography` itself.
+- Do not migrate consumers against an API that is still changing. Stabilize and validate the library contract first.
+
+### Expected outcome
+
+This migration should produce a more expressive, capable, and reusable `fscryptography` API while enriching `rware` with stronger orchestration and assurance capabilities. Cryptographic implementation details remain encapsulated in `fscryptography`; application-level coordination and evaluation of guarantees remain in `rware`.
