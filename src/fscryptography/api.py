@@ -33,43 +33,94 @@ from .exceptions import (
 from .manager import _exclusive_file_lock
 
 
-def _link_no_overwrite(source: Path, destination: Path) -> None:
-    """Create a hard link atomically without replacing an existing destination."""
+def _publish_no_overwrite(source: Path, destination: Path) -> None:
+    """Atomically publish a file without replacing an existing destination."""
     link = getattr(os, "link", None)
     if callable(link):
-        link(source, destination)
-        return
+        try:
+            link(source, destination)
+            return
+        except OSError as exc:
+            if exc.errno == errno.EEXIST:
+                raise
+            if exc.errno not in {
+                errno.EACCES,
+                errno.EPERM,
+                errno.ENOSYS,
+                getattr(errno, "EOPNOTSUPP", errno.ENOSYS),
+                getattr(errno, "ENOTSUP", errno.ENOSYS),
+            }:
+                raise
 
     if os.name != "posix":
         raise OSError(
             errno.ENOSYS,
-            "La plataforma no expone una primitiva de enlace no-overwrite.",
+            "La plataforma no proporciona publicación atómica sin sobrescritura.",
             os.fspath(destination),
         )
 
+    libc = ctypes.CDLL(None, use_errno=True)
     try:
-        libc = ctypes.CDLL(None, use_errno=True)
         native_link = libc.link
-    except (AttributeError, OSError) as exc:
+    except AttributeError:
+        native_link = None
+
+    if native_link is not None:
+        native_link.argtypes = (ctypes.c_char_p, ctypes.c_char_p)
+        native_link.restype = ctypes.c_int
+        ctypes.set_errno(0)
+        result = native_link(os.fsencode(source), os.fsencode(destination))
+        if result == 0:
+            return
+        error_number = ctypes.get_errno() or errno.EIO
+        if error_number == errno.EEXIST:
+            raise FileExistsError(
+                error_number, os.strerror(error_number), os.fspath(destination)
+            )
+        if error_number not in {
+            errno.EACCES,
+            errno.EPERM,
+            errno.ENOSYS,
+            getattr(errno, "EOPNOTSUPP", errno.ENOSYS),
+            getattr(errno, "ENOTSUP", errno.ENOSYS),
+        }:
+            raise OSError(
+                error_number, os.strerror(error_number), os.fspath(destination)
+            )
+
+    try:
+        renameat2 = libc.renameat2
+    except AttributeError as exc:
         raise OSError(
             errno.ENOSYS,
-            "La biblioteca C no proporciona link(); no se puede publicar sin sobrescribir.",
+            "No hay una primitiva disponible para publicar sin sobrescribir.",
             os.fspath(destination),
         ) from exc
 
-    native_link.argtypes = (ctypes.c_char_p, ctypes.c_char_p)
-    native_link.restype = ctypes.c_int
+    renameat2.argtypes = (
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    )
+    renameat2.restype = ctypes.c_int
     ctypes.set_errno(0)
-    result = native_link(
+    result = renameat2(
+        -100,
         os.fsencode(source),
+        -100,
         os.fsencode(destination),
+        1,
     )
     if result != 0:
         error_number = ctypes.get_errno() or errno.EIO
+        if error_number == errno.EEXIST:
+            raise FileExistsError(
+                error_number, os.strerror(error_number), os.fspath(destination)
+            )
         raise OSError(
-            error_number,
-            os.strerror(error_number),
-            os.fspath(destination),
+            error_number, os.strerror(error_number), os.fspath(destination)
         )
 
 
@@ -702,7 +753,7 @@ class Manager:
                         published = True
                     else:
                         try:
-                            _link_no_overwrite(transformed, destination)
+                            _publish_no_overwrite(transformed, destination)
                         except FileExistsError as exc:
                             raise DestinationExistsError(
                                 f"El archivo de destino ya existe: {destination}",
