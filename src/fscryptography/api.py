@@ -308,20 +308,64 @@ class Manager:
         return factory()
 
     def _verify_encrypted_locked(self, target: Path) -> bool:
-        backend = self._select_backend()
         try:
-            return backend.verify_file(target, bytes(self._key))
-        except InvalidFileError:
-            return False
+            before_info = target.lstat()
         except OSError as exc:
             raise SourceAccessError(
-                f"No se pudo leer el archivo para verificarlo: {exc}",
+                f"No se pudo inspeccionar el archivo para verificarlo: {exc}",
                 operation="verify",
-                stage="read_source",
+                stage="inspect_source",
                 path=target,
                 source=target,
                 errno=exc.errno,
             ) from exc
+
+        if not stat.S_ISREG(before_info.st_mode):
+            return False
+
+        before_signature = self._signature(before_info)
+        backend = self._select_backend()
+        try:
+            try:
+                verified = backend.verify_file(target, bytes(self._key))
+            except InvalidFileError:
+                verified = False
+            except OSError as exc:
+                raise SourceAccessError(
+                    f"No se pudo leer el archivo para verificarlo: {exc}",
+                    operation="verify",
+                    stage="read_source",
+                    path=target,
+                    source=target,
+                    errno=exc.errno,
+                ) from exc
+
+            try:
+                after_info = target.lstat()
+            except OSError as exc:
+                raise VerificationError(
+                    f"El archivo dejó de estar disponible durante la verificación: {exc}",
+                    operation="verify",
+                    stage="verify_path_after",
+                    path=target,
+                    source=target,
+                    errno=exc.errno,
+                ) from exc
+
+            if (
+                not stat.S_ISREG(after_info.st_mode)
+                or self._signature(after_info) != before_signature
+            ):
+                raise VerificationError(
+                    "La identidad o los metadatos del archivo cambiaron durante la verificación.",
+                    operation="verify",
+                    stage="verify_source_stability",
+                    path=target,
+                    source=target,
+                )
+            return verified
+        finally:
+            backend.close()
 
     def _verify_encrypted(self, path: str | Path) -> bool:
         target = self._resolve_path(path)
