@@ -75,8 +75,9 @@ La biblioteca opera sobre archivos del filesystem. No ofrece cifrado de nombres,
 
 ## Backends y plataformas
 
-- **Linux, Windows y macOS:** PyNaCl se instala como dependencia de ejecución.
+- **Linux y Windows:** PyNaCl se instala como dependencia de ejecución.
 - **Android/Termux ARM64:** el wheel se construye en el propio Android, incluye `libsodium.so` y no declara PyNaCl como dependencia obligatoria.
+- **macOS:** la compatibilidad permanece pendiente de validación; no se declara como plataforma soportada.
 - Los wheels Android no son intercambiables con los wheels de escritorio.
 - PyInstaller descubre el hook del paquete mediante entry points.
 
