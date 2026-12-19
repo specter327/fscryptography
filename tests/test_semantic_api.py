@@ -199,3 +199,52 @@ def test_change_key_waits_for_active_transformation(tmp_path):
         assert source.read_bytes() == b"encrypted"
     finally:
         manager.close()
+
+
+
+def test_public_manager_rejects_binary_keys():
+    with pytest.raises(TypeError):
+        Manager(b"x" * 32)
+
+
+def test_wrong_key_does_not_verify_ciphertext(tmp_path):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"authenticated payload")
+
+    with Manager(key.generate(), suffix=None) as encryptor:
+        encryptor.file.encrypt.replace(source, replace_suffix=False)
+
+    with Manager(key.generate(), suffix=None) as verifier:
+        assert not verifier.file.status.is_encrypted(source)
+        assert not verifier.file.status.verify_encrypted(source)
+        with pytest.raises(InvalidOperationError):
+            verifier.file.decrypt.replace(source, replace_suffix=False)
+
+
+def test_destination_created_during_transform_is_never_overwritten(tmp_path):
+    source = tmp_path / "document.bin"
+    destination = tmp_path / "document.bin.fscrypt"
+    original = b"keep the original"
+    foreign_content = b"created concurrently"
+    source.write_bytes(original)
+
+    class RacingBackend:
+        def verify_file(self, path, secret):
+            return Path(path).name == "transformed.tmp"
+
+        def encrypt_file(self, input_path, output_path, secret):
+            Path(output_path).write_bytes(b"transformed")
+            destination.write_bytes(foreign_content)
+
+        def decrypt_file(self, input_path, output_path, secret):
+            raise AssertionError("Unexpected decryption")
+
+        def close(self):
+            pass
+
+    with Manager(key.generate(), backend_factory=RacingBackend) as manager:
+        with pytest.raises(DestinationExistsError):
+            manager.file.encrypt.replace(source)
+
+    assert source.read_bytes() == original
+    assert destination.read_bytes() == foreign_content
