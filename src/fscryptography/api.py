@@ -321,8 +321,6 @@ class Manager:
                 source=target,
                 errno=exc.errno,
             ) from exc
-        finally:
-            backend.close()
 
     def _verify_encrypted(self, path: str | Path) -> bool:
         target = self._resolve_path(path)
