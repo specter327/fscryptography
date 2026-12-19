@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fscryptography"
+version = "0.3.0"
+description = "Streaming authenticated file encryption using libsodium SecretStream"
+readme = "README.md"
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE", "LICENSE-CRYPT-STREAM", "THIRD_PARTY_NOTICES.md"]
+requires-python = ">=3.10"
+dynamic = ["dependencies"]
+keywords = ["cryptography", "file-encryption", "authenticated-encryption", "secretstream", "libsodium"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Topic :: Security :: Cryptography",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+pynacl = ["PyNaCl>=1.5.0"]
+benchmark = ["psutil>=5.9"]
+pyinstaller = ["pyinstaller>=6.0"]
+
+[project.entry-points.pyinstaller40]
+hook-dirs = "fscryptography._pyinstaller:get_hook_dirs"
+
+[project.urls]
+Homepage = "https://github.com/specter327/fscryptography"
+Repository = "https://github.com/specter327/fscryptography"
+Issues = "https://github.com/specter327/fscryptography/issues"
+PyPI = "https://pypi.org/project/fscryptography/"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["fscryptography", "fscryptography.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+fscryptography = [
+    "py.typed",
+    "_native/lib/*",
+    "_native/lib/**/*",
+    "_native/lib/*/*",
+    "_native/lib/android-aarch64/libsodium.so",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "experiments"]
