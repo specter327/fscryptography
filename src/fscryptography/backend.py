@@ -36,6 +36,7 @@ from .exceptions import (
     TruncatedFileError,
     UnsupportedFileVersionError,
     UnsupportedOperationError,
+    VerificationError,
 )
 
 
@@ -545,6 +546,13 @@ class SecretStreamBackend:
 
         try:
             with source.open("rb") as stream:
+                before_info = os.fstat(stream.fileno())
+                before_signature = (
+                    before_info.st_dev,
+                    before_info.st_ino,
+                    before_info.st_size,
+                    before_info.st_mtime_ns,
+                )
                 prefix = stream.read(self.FILE_PREFIX_SIZE)
                 if len(prefix) != self.FILE_PREFIX_SIZE:
                     raise TruncatedFileError(
@@ -583,6 +591,17 @@ class SecretStreamBackend:
                         if stream.read(1):
                             raise InvalidFileError(
                                 "Hay datos después de TAG_FINAL"
+                            )
+                        after_info = os.fstat(stream.fileno())
+                        after_signature = (
+                            after_info.st_dev,
+                            after_info.st_ino,
+                            after_info.st_size,
+                            after_info.st_mtime_ns,
+                        )
+                        if before_signature != after_signature:
+                            raise VerificationError(
+                                "El archivo cambió durante la verificación criptográfica."
                             )
                         return True
 
