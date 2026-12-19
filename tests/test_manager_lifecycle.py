@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from fscryptography import Manager, key
+from fscryptography.exceptions import SourceAccessError
 
 
 def test_manager_accepts_base64_key():
     secret = key.generate()
-    manager = Manager(key.encode(secret))
+    manager = Manager(secret)
 
     try:
-        assert bytes(manager._key) == secret
+        assert bytes(manager._key) == key.decode(secret)
+        assert manager.export_key() == secret
     finally:
         manager.close()
 
@@ -25,10 +25,10 @@ def test_manager_zeroizes_key_and_rejects_operations_after_close(tmp_path):
     manager.close()
 
     assert manager._closed is True
-    assert bytes(manager._key) == b"\x00" * 32
+    assert bytes(manager._key) == b"\\x00" * 32
 
     with pytest.raises(RuntimeError, match="cerrado"):
-        manager.file.encrypt(target)
+        manager.file.encrypt.replace(target)
 
     assert target.read_bytes() == b"payload"
 
@@ -46,8 +46,8 @@ def test_manager_rejects_symbolic_link_without_modifying_target(tmp_path):
 
     manager = Manager(key.generate())
     try:
-        with pytest.raises(ValueError, match="enlace simbólico"):
-            manager.file.encrypt(link)
+        with pytest.raises(SourceAccessError):
+            manager.file.encrypt.replace(link, replace_suffix=False)
     finally:
         manager.close()
 
