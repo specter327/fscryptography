@@ -62,7 +62,7 @@ def __getattr__(name: str):
 
         value = select_backend()[0]
     elif name == "Manager":
-        value = import_module(".manager", __name__).Manager
+        value = import_module(".api", __name__).Manager
     elif name in _EXCEPTION_EXPORTS:
         value = getattr(import_module(".exceptions", __name__), name)
     else:
