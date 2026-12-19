@@ -397,6 +397,7 @@ class Manager:
                         source=source,
                     )
 
+                marker_present = self._is_encrypted(source)
                 already_encrypted = self._verify_encrypted_locked(source)
                 if encrypt and already_encrypted:
                     raise InvalidOperationError(
@@ -418,9 +419,9 @@ class Manager:
                 destination = source
                 if replace_suffix and suffix is not None:
                     marker = "." + suffix
-                    if encrypt and not source.name.endswith(marker):
+                    if encrypt and not marker_present:
                         destination = source.with_name(source.name + marker)
-                    elif not encrypt and source.name.endswith(marker):
+                    elif not encrypt and marker_present:
                         new_name = source.name[:-len(marker)]
                         if not new_name:
                             raise InvalidOperationError(
