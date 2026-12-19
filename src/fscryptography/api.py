@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import shutil
@@ -116,9 +117,9 @@ class Manager:
             not suffix
             or suffix in {".", ".."}
             or suffix.startswith(".")
-            or "/" in suffix
-            or "\\" in suffix
-            or "\x00" in suffix
+            or any(character in suffix for character in '/\\<>:"|?*')
+            or suffix.endswith((" ", "."))
+            or any(ord(character) < 32 for character in suffix)
         ):
             raise InvalidSuffixError(
                 "El sufijo debe ser un nombre no vacío, sin punto inicial "
@@ -311,6 +312,15 @@ class Manager:
             return backend.verify_file(target, bytes(self._key))
         except InvalidFileError:
             return False
+        except OSError as exc:
+            raise SourceAccessError(
+                f"No se pudo leer el archivo para verificarlo: {exc}",
+                operation="verify",
+                stage="read_source",
+                path=target,
+                source=target,
+                errno=exc.errno,
+            ) from exc
         finally:
             backend.close()
 
@@ -321,7 +331,7 @@ class Manager:
             try:
                 info = target.lstat()
             except OSError as exc:
-                if exc.errno == getattr(os, "ENOENT", 2):
+                if exc.errno == errno.ENOENT:
                     return False
                 raise SourceAccessError(
                     f"No se pudo inspeccionar el archivo: {exc}",
@@ -347,6 +357,8 @@ class Manager:
         replace_suffix: bool,
     ) -> Path:
         operation = "encrypt" if encrypt else "decrypt"
+        if not isinstance(replace_suffix, bool):
+            raise TypeError("replace_suffix debe ser bool")
         source = self._resolve_path(path)
 
         with self._mutex:
