@@ -58,6 +58,8 @@ La biblioteca nativa incluida se construye desde libsodium 1.0.22, verificando l
 
 Las versiones publicadas 0.1.0 y 0.2.0 utilizaban Google Tink y un formato de archivo distinto. Esta línea 0.3.0 sustituye esa implementación por SecretStream. **No existe compatibilidad de descifrado entre ambos formatos ni una migración automática de archivos cifrados con versiones anteriores.** Conserva la versión antigua y las claves correspondientes mientras necesites recuperar esos archivos.
 
+También cambia el alcance de la API: esta línea deja de ofrecer cifrado de nombres de archivos/directorios, operaciones `Manager.dir`, contenedores MasterKey protegidos con contraseña mediante Argon2id y las primitivas Tink. La API nueva se centra en cifrado autenticado de contenido de archivos. No se promete compatibilidad de API con 0.1.0/0.2.0.
+
 La versión 0.3.0 es una nueva línea de formato/API dentro de la etapa alpha. No debe publicarse hasta completar las pruebas de migración y empaquetado.
 
 ## Licencia
