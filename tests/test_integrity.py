@@ -101,3 +101,46 @@ def test_decrypt_rejects_invalid_stream_without_publishing(
 
     assert not output.exists()
     assert list(output_dir.iterdir()) == []
+
+
+def test_verify_file_authenticates_complete_stream_without_output(
+    tmp_path,
+    backend_factory,
+):
+    backend = backend_factory()
+    source = tmp_path / "source.bin"
+    encrypted = tmp_path / "verified.fscr"
+
+    source.write_bytes(PAYLOAD)
+    backend.encrypt_file(source, encrypted, KEY)
+
+    assert backend.verify_file(encrypted, KEY) is True
+
+
+def test_verify_file_rejects_wrong_key(tmp_path, backend_factory):
+    from fscryptography.exceptions import AuthenticationError
+
+    backend = backend_factory()
+    source = tmp_path / "source.bin"
+    encrypted = tmp_path / "wrong-key.fscr"
+
+    source.write_bytes(PAYLOAD)
+    backend.encrypt_file(source, encrypted, KEY)
+
+    with pytest.raises(AuthenticationError):
+        backend.verify_file(encrypted, WRONG_KEY)
+
+
+def test_verify_file_rejects_truncated_stream(tmp_path, backend_factory):
+    from fscryptography.exceptions import TruncatedFileError
+
+    backend = backend_factory()
+    source = tmp_path / "source.bin"
+    encrypted = tmp_path / "truncated.fscr"
+
+    source.write_bytes(PAYLOAD)
+    backend.encrypt_file(source, encrypted, KEY)
+    encrypted.write_bytes(encrypted.read_bytes()[:-1])
+
+    with pytest.raises(TruncatedFileError):
+        backend.verify_file(encrypted, KEY)
