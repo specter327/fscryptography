@@ -23,6 +23,7 @@ from .exceptions import (
     InvalidOperationError,
     InvalidSuffixError,
     OperationError,
+    ReplaceError,
     SourceAccessError,
     TemporaryResourceError,
     TransformationIOError,
@@ -544,9 +545,32 @@ class Manager:
                             destination=destination,
                         )
 
-                    os.chmod(transformed, stat.S_IMODE(source_info.st_mode))
+                    try:
+                        os.chmod(transformed, stat.S_IMODE(source_info.st_mode))
+                    except OSError as exc:
+                        raise TransformationIOError(
+                            f"No se pudieron preservar los permisos del origen: {exc}",
+                            operation=operation,
+                            stage="set_transformed_permissions",
+                            path=transformed,
+                            source=source,
+                            destination=destination,
+                            errno=exc.errno,
+                        ) from exc
+
                     if destination == source:
-                        os.replace(transformed, source)
+                        try:
+                            os.replace(transformed, source)
+                        except OSError as exc:
+                            raise ReplaceError(
+                                f"No se pudo sustituir el archivo de origen: {exc}",
+                                operation=operation,
+                                stage="replace_source",
+                                path=source,
+                                source=source,
+                                destination=source,
+                                errno=exc.errno,
+                            ) from exc
                         published = True
                     else:
                         try:
