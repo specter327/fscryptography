@@ -131,8 +131,8 @@ def test_verify_file_rejects_wrong_key(tmp_path, backend_factory):
         backend.verify_file(encrypted, WRONG_KEY)
 
 
-def test_verify_file_rejects_truncated_stream(tmp_path, backend_factory):
-    from fscryptography.exceptions import TruncatedFileError
+def test_verify_file_rejects_tampered_final_segment(tmp_path, backend_factory):
+    from fscryptography.exceptions import AuthenticationError
 
     backend = backend_factory()
     source = tmp_path / "source.bin"
@@ -142,5 +142,5 @@ def test_verify_file_rejects_truncated_stream(tmp_path, backend_factory):
     backend.encrypt_file(source, encrypted, KEY)
     encrypted.write_bytes(encrypted.read_bytes()[:-1])
 
-    with pytest.raises(TruncatedFileError):
+    with pytest.raises(AuthenticationError):
         backend.verify_file(encrypted, KEY)
