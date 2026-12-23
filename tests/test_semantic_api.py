@@ -384,6 +384,8 @@ def test_transform_closes_backend_after_success_and_failure(tmp_path):
 
     assert created
     assert all(backend.closed for backend in created)
+    assert failed_source.read_bytes() == b"plaintext"
+    assert list(tmp_path.glob(".failure.bin.*")) == []
 
 def test_invalid_key_or_suffix_change_preserves_manager_configuration():
     original_key = key.generate()
