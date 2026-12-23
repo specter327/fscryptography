@@ -42,6 +42,7 @@ Para conversiones explícitas, `key.encode(bytes)` y `key.decode(str)` siguen di
 - `Manager(key: str, suffix: str | None = Manager.DEFAULT_SUFFIX)` crea el contexto criptográfico.
 - `manager.file.encrypt.replace(path, replace_suffix=True)` cifra y publica el resultado mediante un archivo temporal.
 - `manager.file.decrypt.replace(path, replace_suffix=True)` verifica y descifra el contenido antes de publicarlo.
+- `manager.file.encrypt.in_place(path)` y `manager.file.decrypt.in_place(path)` transforman el contenido conservando la misma ruta y sin modificar el nombre.
 - `manager.file.hash.sha256(path)` devuelve el SHA-256 hexadecimal del contenido.
 - `manager.file.status.is_encrypted(path)` comprueba únicamente si el nombre termina con el sufijo configurado.
 - `manager.file.status.verify_encrypted(path)` verifica criptográficamente el stream completo, incluidos todos sus segmentos y el marcador final autenticado.
@@ -65,7 +66,7 @@ El sufijo es una convención de nomenclatura, **no una prueba de cifrado**. Nunc
 
 - Cifrado autenticado de archivos con XChaCha20-Poly1305 SecretStream.
 - Procesamiento secuencial y memoria acotada.
-- Transformaciones mediante temporales y publicación protegida.
+- `replace()` y `in_place()` procesan por bloques en un temporal del mismo directorio y sustituyen el archivo mediante publicación atómica; `in_place()` conserva la ruta, no escribe destructivamente sobre los bytes de origen. El temporal es necesario porque el cifrado autenticado puede aumentar el tamaño del archivo y una escritura directa podría sobrescribir datos todavía no leídos.
 - Verificación de identidad e integridad del origen antes de publicar.
 - Bloqueo entre procesos y sincronización de operaciones por instancia.
 - Backend PyNaCl en escritorio y backend ctypes con libsodium empaquetado en Android ARM64.
