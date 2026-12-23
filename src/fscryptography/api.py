@@ -654,34 +654,37 @@ class Manager:
 
                     transformed = temp_dir / "transformed.tmp"
                     backend = self._select_backend()
-                    secret = bytes(self._key)
-                    if encrypt:
-                        backend.encrypt_file(source, transformed, secret)
-                        if hasattr(backend, "verify_file"):
-                            try:
-                                output_verified = backend.verify_file(
-                                    transformed, secret
-                                )
-                            except InvalidFileError as exc:
-                                raise VerificationError(
-                                    "El resultado cifrado no contiene un stream válido.",
-                                    operation=operation,
-                                    stage="verify_transformed_output",
-                                    path=transformed,
-                                    source=source,
-                                    destination=destination,
-                                ) from exc
-                            if not output_verified:
-                                raise VerificationError(
-                                    "El resultado cifrado no superó la verificación criptográfica.",
-                                    operation=operation,
-                                    stage="verify_transformed_output",
-                                    path=transformed,
-                                    source=source,
-                                    destination=destination,
-                                )
-                    else:
-                        backend.decrypt_file(source, transformed, secret)
+                    try:
+                        secret = bytes(self._key)
+                        if encrypt:
+                            backend.encrypt_file(source, transformed, secret)
+                            if hasattr(backend, "verify_file"):
+                                try:
+                                    output_verified = backend.verify_file(
+                                        transformed, secret
+                                    )
+                                except InvalidFileError as exc:
+                                    raise VerificationError(
+                                        "El resultado cifrado no contiene un stream válido.",
+                                        operation=operation,
+                                        stage="verify_transformed_output",
+                                        path=transformed,
+                                        source=source,
+                                        destination=destination,
+                                    ) from exc
+                                if not output_verified:
+                                    raise VerificationError(
+                                        "El resultado cifrado no superó la verificación criptográfica.",
+                                        operation=operation,
+                                        stage="verify_transformed_output",
+                                        path=transformed,
+                                        source=source,
+                                        destination=destination,
+                                    )
+                        else:
+                            backend.decrypt_file(source, transformed, secret)
+                    finally:
+                        backend.close()
 
                     current_info = source.lstat()
                     if self._signature(current_info) != original_signature:
