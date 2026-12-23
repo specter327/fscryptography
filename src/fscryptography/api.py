@@ -160,6 +160,14 @@ class _TransformContext:
             replace_suffix=replace_suffix,
         )
 
+    def in_place(self, path: str | Path) -> Path:
+        """Transform the file while preserving its pathname."""
+        return self._manager._transform_replace(
+            path,
+            encrypt=self._encrypt,
+            replace_suffix=False,
+        )
+
 
 class _FileContext:
     def __init__(self, manager: "Manager") -> None:
