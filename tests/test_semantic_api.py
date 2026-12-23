@@ -306,6 +306,53 @@ def test_decryption_of_verified_file_without_suffix_keeps_filename(tmp_path):
 
 
 
+
+def test_transform_closes_backend_after_success_and_failure(tmp_path):
+    created = []
+
+    class TrackingBackend:
+        def __init__(self, fail=False):
+            self.fail = fail
+            self.closed = False
+            created.append(self)
+
+        def verify_file(self, path, secret):
+            return Path(path).name == "transformed.tmp"
+
+        def encrypt_file(self, input_path, output_path, secret):
+            if self.fail:
+                raise RuntimeError("simulated backend failure")
+            Path(output_path).write_bytes(b"ciphertext")
+
+        def decrypt_file(self, input_path, output_path, secret):
+            raise AssertionError("Unexpected decryption")
+
+        def close(self):
+            self.closed = True
+
+    source = tmp_path / "success.bin"
+    source.write_bytes(b"plaintext")
+    with Manager(key.generate(), suffix=None, backend_factory=TrackingBackend) as manager:
+        manager.file.encrypt.replace(source, replace_suffix=False)
+
+    assert created
+    assert all(backend.closed for backend in created)
+
+    created.clear()
+    failed_source = tmp_path / "failure.bin"
+    failed_source.write_bytes(b"plaintext")
+
+    def failing_factory():
+        backend = TrackingBackend(fail=True)
+        return backend
+
+    with Manager(key.generate(), suffix=None, backend_factory=failing_factory) as manager:
+        with pytest.raises(RuntimeError, match="simulated backend failure"):
+            manager.file.encrypt.replace(failed_source, replace_suffix=False)
+
+    assert created
+    assert all(backend.closed for backend in created)
+
 def test_invalid_key_or_suffix_change_preserves_manager_configuration():
     original_key = key.generate()
 
