@@ -16,6 +16,38 @@ from fscryptography.exceptions import (
 )
 
 
+
+def test_in_place_encrypt_and_decrypt_preserve_the_path(tmp_path):
+    source = tmp_path / "document.bin"
+    original = b"in-place semantic transformation" * 4096
+    source.write_bytes(original)
+
+    with Manager(key.generate()) as manager:
+        encrypted = manager.file.encrypt.in_place(source)
+
+        assert encrypted == source
+        assert source.is_file()
+        assert not (tmp_path / "document.bin.fscrypt").exists()
+        assert manager.file.status.verify_encrypted(source)
+
+        restored = manager.file.decrypt.in_place(source)
+
+        assert restored == source
+        assert source.read_bytes() == original
+        assert not (tmp_path / "document.bin.fscrypt").exists()
+        assert not manager.file.status.verify_encrypted(source)
+
+
+def test_in_place_preserves_source_permissions(tmp_path):
+    source = tmp_path / "private.bin"
+    source.write_bytes(b"permission preservation")
+    source.chmod(0o640)
+
+    with Manager(key.generate(), suffix=None) as manager:
+        result = manager.file.encrypt.in_place(source)
+        assert result == source
+        assert source.stat().st_mode & 0o777 == 0o640
+
 def test_semantic_api_encrypt_status_hash_and_decrypt(tmp_path):
     source = tmp_path / "document.bin"
     original = b"semantic api round trip" * 8192
