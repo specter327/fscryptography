@@ -16,6 +16,38 @@ from fscryptography.exceptions import (
 )
 
 
+
+def test_in_place_encrypt_and_decrypt_preserve_the_path(tmp_path):
+    source = tmp_path / "document.bin"
+    original = b"in-place semantic transformation" * 4096
+    source.write_bytes(original)
+
+    with Manager(key.generate()) as manager:
+        encrypted = manager.file.encrypt.in_place(source)
+
+        assert encrypted == source
+        assert source.is_file()
+        assert not (tmp_path / "document.bin.fscrypt").exists()
+        assert manager.file.status.verify_encrypted(source)
+
+        restored = manager.file.decrypt.in_place(source)
+
+        assert restored == source
+        assert source.read_bytes() == original
+        assert not (tmp_path / "document.bin.fscrypt").exists()
+        assert not manager.file.status.verify_encrypted(source)
+
+
+def test_in_place_preserves_source_permissions(tmp_path):
+    source = tmp_path / "private.bin"
+    source.write_bytes(b"permission preservation")
+    source.chmod(0o640)
+
+    with Manager(key.generate(), suffix=None) as manager:
+        result = manager.file.encrypt.in_place(source)
+        assert result == source
+        assert source.stat().st_mode & 0o777 == 0o640
+
 def test_semantic_api_encrypt_status_hash_and_decrypt(tmp_path):
     source = tmp_path / "document.bin"
     original = b"semantic api round trip" * 8192
@@ -305,6 +337,55 @@ def test_decryption_of_verified_file_without_suffix_keeps_filename(tmp_path):
         assert restored.read_bytes() == original
 
 
+
+
+def test_transform_closes_backend_after_success_and_failure(tmp_path):
+    created = []
+
+    class TrackingBackend:
+        def __init__(self, fail=False):
+            self.fail = fail
+            self.closed = False
+            created.append(self)
+
+        def verify_file(self, path, secret):
+            return Path(path).name == "transformed.tmp"
+
+        def encrypt_file(self, input_path, output_path, secret):
+            if self.fail:
+                raise RuntimeError("simulated backend failure")
+            Path(output_path).write_bytes(b"ciphertext")
+
+        def decrypt_file(self, input_path, output_path, secret):
+            raise AssertionError("Unexpected decryption")
+
+        def close(self):
+            self.closed = True
+
+    source = tmp_path / "success.bin"
+    source.write_bytes(b"plaintext")
+    with Manager(key.generate(), suffix=None, backend_factory=TrackingBackend) as manager:
+        manager.file.encrypt.replace(source, replace_suffix=False)
+
+    assert created
+    assert all(backend.closed for backend in created)
+
+    created.clear()
+    failed_source = tmp_path / "failure.bin"
+    failed_source.write_bytes(b"plaintext")
+
+    def failing_factory():
+        backend = TrackingBackend(fail=True)
+        return backend
+
+    with Manager(key.generate(), suffix=None, backend_factory=failing_factory) as manager:
+        with pytest.raises(RuntimeError, match="simulated backend failure"):
+            manager.file.encrypt.replace(failed_source, replace_suffix=False)
+
+    assert created
+    assert all(backend.closed for backend in created)
+    assert failed_source.read_bytes() == b"plaintext"
+    assert list(tmp_path.glob(".failure.bin.*")) == []
 
 def test_invalid_key_or_suffix_change_preserves_manager_configuration():
     original_key = key.generate()
