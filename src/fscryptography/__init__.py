@@ -6,7 +6,6 @@ from . import key
 
 __all__ = [
     "key",
-    "SecretStreamBackend",
     "Manager",
     "FsCryptographyError",
     "InvalidKeyError",
@@ -25,6 +24,8 @@ __all__ = [
     "ReplaceError",
     "CleanupError",
     "DestinationExistsError",
+    "InvalidOperationError",
+    "InvalidSuffixError",
 ]
 
 _EXCEPTION_EXPORTS = {
@@ -45,6 +46,8 @@ _EXCEPTION_EXPORTS = {
     "ReplaceError",
     "CleanupError",
     "DestinationExistsError",
+    "InvalidOperationError",
+    "InvalidSuffixError",
 }
 
 __version__ = "0.3.0"
@@ -53,12 +56,8 @@ __version__ = "0.3.0"
 def __getattr__(name: str):
     """Carga las implementaciones criptográficas solo cuando se solicitan."""
 
-    if name == "SecretStreamBackend":
-        from .backends.selector import select_backend
-
-        value = select_backend()[0]
-    elif name == "Manager":
-        value = import_module(".manager", __name__).Manager
+    if name == "Manager":
+        value = import_module(".api", __name__).Manager
     elif name in _EXCEPTION_EXPORTS:
         value = getattr(import_module(".exceptions", __name__), name)
     else:

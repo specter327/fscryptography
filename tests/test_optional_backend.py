@@ -16,13 +16,13 @@ def guarded_import(name, *args, **kwargs):
 
 builtins.__import__ = guarded_import
 
-from fscryptography import Manager, SecretStreamBackend
+from fscryptography import Manager
 from fscryptography.backends.selector import select_backend
 
 factory, name = select_backend()
 
 assert Manager is not None
-assert SecretStreamBackend is factory
+assert factory is not None
 assert name == "ctypes"
 assert not any(module == "nacl" or module.startswith("nacl.")
                for module in sys.modules)

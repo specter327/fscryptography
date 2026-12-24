@@ -3,15 +3,14 @@ from __future__ import annotations
 import pytest
 
 from fscryptography import key
-from fscryptography.exceptions import InvalidKeyError
 
 
-def test_generated_key_round_trips_through_base64():
+def test_generated_key_is_base64_and_decodes_to_32_bytes():
     secret = key.generate()
 
-    assert isinstance(secret, bytes)
-    assert len(secret) == key.KEY_SIZE
-    assert key.decode(key.encode(secret)) == secret
+    assert isinstance(secret, str)
+    assert len(key.decode(secret)) == key.KEY_SIZE
+    assert key.encode(key.decode(secret)) == secret
 
 
 @pytest.mark.parametrize("secret", [b"", b"x", b"x" * 31, b"x" * 33])
@@ -45,10 +44,3 @@ def test_decode_rejects_wrong_decoded_key_length(secret):
 
     with pytest.raises(ValueError):
         key.decode(encoded)
-
-
-def test_manager_rejects_wrong_length_binary_key():
-    from fscryptography import Manager
-
-    with pytest.raises(InvalidKeyError):
-        Manager(b"x" * 31)

@@ -30,6 +30,7 @@ from ..exceptions import (
     TruncatedFileError,
     UnsupportedFileVersionError,
     UnsupportedOperationError,
+    VerificationError,
 )
 
 
@@ -456,6 +457,74 @@ class CtypesSecretStreamBackend:
         self, input_path: str | Path, output_path: str | Path, key: bytes
     ) -> None:
         self._transform_file(input_path, output_path, key, encrypt=False)
+
+    def verify_file(self, input_path: str | Path, key: bytes) -> bool:
+        """Autentica el stream completo sin escribir el plaintext a disco."""
+        source = Path(input_path)
+
+        try:
+            with source.open("rb") as stream:
+                before_info = os.fstat(stream.fileno())
+                before_signature = (
+                    before_info.st_dev,
+                    before_info.st_ino,
+                    before_info.st_size,
+                    before_info.st_mtime_ns,
+                )
+                prefix = stream.read(self.FILE_PREFIX_SIZE)
+                if len(prefix) != self.FILE_PREFIX_SIZE:
+                    raise TruncatedFileError(
+                        "El archivo cifrado está incompleto: falta el prefijo."
+                    )
+                if prefix[:len(self.MAGIC)] != self.MAGIC:
+                    raise InvalidFileError("Formato de archivo no reconocido")
+                if prefix[len(self.MAGIC):] != bytes([self.VERSION]):
+                    raise UnsupportedFileVersionError(
+                        "Versión de archivo no compatible"
+                    )
+
+                header = stream.read(self.HEADER_SIZE)
+                if len(header) != self.HEADER_SIZE:
+                    raise TruncatedFileError(
+                        "El archivo cifrado no contiene una cabecera completa."
+                    )
+
+                self.init_decrypt(key, header)
+                max_ciphertext_size = self.CHUNK_SIZE + self.TAG_SIZE
+
+                while True:
+                    ciphertext = stream.read(max_ciphertext_size)
+                    if not ciphertext:
+                        raise TruncatedFileError(
+                            "El archivo no contiene TAG_FINAL."
+                        )
+
+                    plaintext, is_final = self.decrypt_segment(
+                        ciphertext,
+                        ad=self.FILE_PREFIX,
+                    )
+                    del plaintext
+
+                    if is_final:
+                        if stream.read(1):
+                            raise InvalidFileError(
+                                "Hay datos después de TAG_FINAL"
+                            )
+                        after_info = os.fstat(stream.fileno())
+                        after_signature = (
+                            after_info.st_dev,
+                            after_info.st_ino,
+                            after_info.st_size,
+                            after_info.st_mtime_ns,
+                        )
+                        if before_signature != after_signature:
+                            raise VerificationError(
+                                "El archivo cambió durante la verificación criptográfica."
+                            )
+                        return True
+
+        finally:
+            self.close()
 
     def close(self) -> None:
         self._stream = None

@@ -6,6 +6,7 @@ from pathlib import Path
 import fscryptography
 
 hiddenimports = [
+    "fscryptography.api",
     "fscryptography.manager",
     "fscryptography.exceptions",
     "fscryptography.key",

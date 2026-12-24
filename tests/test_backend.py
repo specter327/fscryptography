@@ -28,7 +28,7 @@ def test_encrypt_decrypt_round_trip(tmp_path, payload):
     source = tmp_path / "source.bin"
     encrypted = tmp_path / "source.fscr"
     decrypted = tmp_path / "restored.bin"
-    secret = key.generate()
+    secret = key.decode(key.generate())
     source.write_bytes(payload)
 
     SecretStreamBackend().encrypt_file(source, encrypted, secret)
@@ -43,7 +43,7 @@ def test_missing_source_has_structured_context(tmp_path):
     destination = tmp_path / "output.fscr"
 
     with pytest.raises(SourceAccessError) as captured:
-        SecretStreamBackend().encrypt_file(source, destination, key.generate())
+        SecretStreamBackend().encrypt_file(source, destination, key.decode(key.generate()))
 
     error = captured.value
     assert error.operation == "encrypt"
@@ -59,7 +59,7 @@ def test_missing_destination_directory_is_temporary_resource_error(tmp_path):
     source.write_bytes(b"payload")
 
     with pytest.raises(TemporaryResourceError) as captured:
-        SecretStreamBackend().encrypt_file(source, destination, key.generate())
+        SecretStreamBackend().encrypt_file(source, destination, key.decode(key.generate()))
 
     error = captured.value
     assert error.operation == "encrypt"
@@ -75,7 +75,7 @@ def test_existing_destination_is_not_overwritten(tmp_path):
     destination.write_bytes(b"preserve this")
 
     with pytest.raises(DestinationExistsError) as captured:
-        SecretStreamBackend().encrypt_file(source, destination, key.generate())
+        SecretStreamBackend().encrypt_file(source, destination, key.decode(key.generate()))
 
     error = captured.value
     assert isinstance(error, FileExistsError)
@@ -91,7 +91,7 @@ def test_truncated_prefix_has_specific_error(tmp_path):
     source.write_bytes(b"FSCR")
 
     with pytest.raises(TruncatedFileError) as captured:
-        SecretStreamBackend().decrypt_file(source, destination, key.generate())
+        SecretStreamBackend().decrypt_file(source, destination, key.decode(key.generate()))
 
     assert captured.value.operation == "decrypt"
     assert captured.value.stage == "read_file_prefix"
@@ -103,7 +103,7 @@ def test_unsupported_file_version_has_specific_error(tmp_path):
     source.write_bytes(b"FSCR\x02")
 
     with pytest.raises(UnsupportedFileVersionError) as captured:
-        SecretStreamBackend().decrypt_file(source, destination, key.generate())
+        SecretStreamBackend().decrypt_file(source, destination, key.decode(key.generate()))
 
     assert captured.value is not None
     assert not destination.exists()
@@ -112,7 +112,7 @@ def test_unsupported_file_version_has_specific_error(tmp_path):
 def test_missing_final_tag_is_reported_as_truncation(tmp_path):
     source = tmp_path / "header-only.fscr"
     destination = tmp_path / "restored.bin"
-    secret = key.generate()
+    secret = key.decode(key.generate())
     backend = SecretStreamBackend()
     header = backend.init_encrypt(secret)
     backend.close()
@@ -131,9 +131,9 @@ def test_wrong_key_fails_authentication_without_publishing_output(tmp_path):
     destination = tmp_path / "restored.bin"
     source.write_bytes(b"authenticated content")
 
-    SecretStreamBackend().encrypt_file(source, encrypted, key.generate())
+    SecretStreamBackend().encrypt_file(source, encrypted, key.decode(key.generate()))
 
     with pytest.raises(AuthenticationError):
-        SecretStreamBackend().decrypt_file(encrypted, destination, key.generate())
+        SecretStreamBackend().decrypt_file(encrypted, destination, key.decode(key.generate()))
 
     assert not destination.exists()

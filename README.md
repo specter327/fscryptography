@@ -17,38 +17,67 @@ Python 3.10 o posterior.
 ```python
 from fscryptography import Manager, key
 
-secret = key.generate()
+secret_key = key.generate()
 
-with Manager(secret) as manager:
-    manager.file.encrypt("documento.txt")
-    manager.file.decrypt("documento.txt")
+with Manager(
+    key=secret_key,
+    suffix=Manager.DEFAULT_SUFFIX,
+) as manager:
+    encrypted_path = manager.file.encrypt.replace("documento.txt")
+
+    if manager.file.status.verify_encrypted(encrypted_path):
+        print("Contenido cifrado y autenticado")
+
+    digest = manager.file.hash.sha256(encrypted_path)
+
+    restored_path = manager.file.decrypt.replace(encrypted_path)
 ```
 
-La clave puede serializarse como Base64:
+La clave pública es siempre una cadena Base64. `key.generate()` la genera y devuelve en ese formato; `Manager` la decodifica una sola vez para el procesamiento criptográfico. La clave es material secreto: guárdala fuera de los datos protegidos y no la incluyas en logs ni control de versiones.
 
-```python
-encoded = key.encode(secret)
-restored = key.decode(encoded)
-```
+Para conversiones explícitas, `key.encode(bytes)` y `key.decode(str)` siguen disponibles. No son necesarias en el flujo habitual.
 
-`Manager` también acepta la clave en Base64. La clave es material secreto: guárdala fuera de los datos protegidos y no la incluyas en logs ni control de versiones.
+## API
+
+- `Manager(key: str, suffix: str | None = Manager.DEFAULT_SUFFIX)` crea el contexto criptográfico.
+- `manager.file.encrypt.replace(path, replace_suffix=True)` cifra y publica el resultado mediante un archivo temporal.
+- `manager.file.decrypt.replace(path, replace_suffix=True)` verifica y descifra el contenido antes de publicarlo.
+- `manager.file.hash.sha256(path)` devuelve el SHA-256 hexadecimal del contenido.
+- `manager.file.status.is_encrypted(path)` comprueba únicamente si el nombre termina con el sufijo configurado.
+- `manager.file.status.verify_encrypted(path)` verifica criptográficamente el stream completo, incluidos todos sus segmentos y el marcador final autenticado.
+- `manager.export_key()` y `manager.change_key(new_key)` gestionan la clave en Base64.
+- `manager.export_suffix()` y `manager.change_suffix(new_suffix)` gestionan el sufijo sin punto inicial. El gestor añade el separador al construir el nombre.
+
+El sufijo es una convención de nomenclatura, **no una prueba de cifrado**. Nunca bloquea el cifrado: si un archivo tiene el sufijo pero su contenido no supera la verificación criptográfica, puede cifrarse. Si el contenido ya está cifrado y se verifica con la clave del gestor, se lanza `InvalidOperationError`. El descifrado también exige que el contenido supere la verificación, independientemente del nombre.
+
+`verify_encrypted()` devuelve `False` ante contenido no reconocido, incompleto o que no autentica con la clave actual. Los errores operacionales de acceso al archivo se propagan.
+
+## Publicación y nombres
+
+- Por defecto, el cifrado añade `.fscrypt` al nombre. Si el sufijo ya está presente, no lo duplica.
+- El descifrado elimina el sufijo configurado únicamente cuando está presente.
+- `replace_suffix=False` conserva el nombre original en ambas operaciones.
+- `suffix=None` deshabilita los cambios automáticos de nombre.
+- Si el destino ya existe, la operación falla antes de transformar el origen. La publicación final vuelve a comprobar la colisión y nunca sobrescribe un destino ajeno.
+- Cuando cambia el nombre, el resultado se publica sin sobrescritura y el origen se retira después de publicar correctamente el destino.
 
 ## Comportamiento
 
 - Cifrado autenticado de archivos con XChaCha20-Poly1305 SecretStream.
 - Procesamiento secuencial y memoria acotada.
-- Transformaciones in-place con temporales y publicación protegida.
-- Verificación de identidad e integridad del origen antes de sustituirlo.
-- Bloqueo entre procesos para operaciones concurrentes.
+- Transformaciones mediante temporales y publicación protegida.
+- Verificación de identidad e integridad del origen antes de publicar.
+- Bloqueo entre procesos y sincronización de operaciones por instancia.
 - Backend PyNaCl en escritorio y backend ctypes con libsodium empaquetado en Android ARM64.
 - Selección automática del backend; no requiere configuración manual.
 
-La API opera sobre archivos del filesystem. No ofrece cifrado de nombres, cifrado recursivo de directorios ni una abstracción genérica de streams.
+La biblioteca opera sobre archivos del filesystem. No ofrece cifrado de nombres, cifrado recursivo de directorios ni una abstracción genérica de streams.
 
 ## Backends y plataformas
 
-- **Linux, Windows y macOS:** PyNaCl se instala como dependencia de ejecución.
+- **Linux y Windows:** PyNaCl se instala como dependencia de ejecución.
 - **Android/Termux ARM64:** el wheel se construye en el propio Android, incluye `libsodium.so` y no declara PyNaCl como dependencia obligatoria.
+- **macOS:** la compatibilidad permanece pendiente de validación; no se declara como plataforma soportada.
 - Los wheels Android no son intercambiables con los wheels de escritorio.
 - PyInstaller descubre el hook del paquete mediante entry points.
 

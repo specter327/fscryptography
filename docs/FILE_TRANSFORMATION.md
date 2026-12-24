@@ -1,213 +1,111 @@
-# File transformation strategies
+# File transformation strategy
 
-This document defines how `fscryptography` applies encrypted or decrypted
-content to files. It distinguishes the filesystem write strategy from the
-way the content is fed to the cryptographic algorithm.
+This document describes the public file transformation contract in
+`fscryptography`. Cryptographic processing and filesystem publication are
+separate concerns.
 
-## Public API target
+## Public API
 
-File operations are exposed through the manager's file context. The
-cryptographic operation and its filesystem strategy are represented as
-separate semantic objects:
+The initial public API exposes one filesystem strategy:
 
 ```python
-manager.file.encrypt.replace(path)
-manager.file.decrypt.replace(path)
-
-# Alternative strategy: direct modification of the original file.
-manager.file.encrypt.in_place(path)
-manager.file.decrypt.in_place(path)
+manager.file.encrypt.replace(path, replace_suffix=True)
+manager.file.decrypt.replace(path, replace_suffix=True)
 ```
 
-The same strategy names apply symmetrically to encryption and decryption.
-Consumers should not select them through boolean flags.
+`replace` means that the transformation is written to a separate temporary
+file and published only after processing and required verification succeed.
+It does not mean that the caller supplies a separate output path.
 
-## Filesystem write strategies
+A direct-write `in_place` strategy is not part of the initial public API.
 
-### `replace`: transform to a temporary file, then replace the original
+## Replacement workflow
 
-This is the strategy used by the current implementation and the primary
-public API target.
+For each operation:
 
-1. Open and read the original file, either as a whole or in blocks.
-2. Transform the input through encryption or decryption.
-3. Write the transformed output to a separate temporary file.
-4. Complete the transformation and all required integrity/authentication
-   checks.
-5. Publish the result by atomically replacing the original path.
-6. Clean up temporary resources.
+1. Resolve the source path and inspect it without following symbolic links.
+2. Acquire the manager's instance mutex and process-level locks for the
+   resources involved.
+3. Validate the source and determine the destination name.
+4. Check that a distinct destination does not already exist.
+5. Record the source identity, metadata, and content digest.
+6. Transform the source into a temporary file on the destination filesystem.
+7. Verify that the source remained stable during the operation.
+8. Preserve the source file's permission bits on the transformed output.
+9. Publish the result without overwriting an unrelated destination.
+10. Clean up temporary resources and report cleanup failures separately.
 
-Conceptually:
+The original remains available and unchanged while the transformation is in
+progress. If processing, authentication, source verification, or publication
+fails before publication, the source is retained.
 
-```text
-original --READ--> input --CRYPTOGRAPHY--> output --WRITE--> temporary
-                                                               |
-                                                     successful completion
-                                                               |
-                                                               v
-                                                    atomic replacement
-                                                               |
-                                                               v
-                                                         original path
-```
+When the destination is the original path, publication uses atomic replacement
+of that path. When the filename changes, the completed temporary output is
+published to the new path without overwriting it; the original path is removed
+only after publication succeeds. A rename plus source removal is not a single
+atomic filesystem operation. If source removal fails, the implementation
+attempts to roll back the newly published destination and reports any
+incomplete rollback through structured error information.
 
-Properties:
+## Filename suffix
 
-- The original remains available and unchanged while transformation is in
-  progress.
-- The temporary file is separate from the original. It should be created on
-  the same filesystem as the original when atomic replacement requires it.
-- The original path remains the path at which the transformed file is
-  published.
-- If transformation or authentication fails before publication, the original
-  is retained.
-- Atomic replacement protects publication from exposing a partially written
-  destination. It does not, by itself, guarantee persistence across sudden
-  power loss; durability requires the appropriate file and directory
-  synchronization.
-- Temporary-file cleanup and publication failures must be reported
-  accurately.
+The manager's suffix is a naming convention, not cryptographic metadata.
 
-The word `replace` describes this publication strategy. It does not mean
-that the caller supplies a different destination path.
+- The configured suffix is supplied without a leading dot.
+- The manager inserts the dot when constructing a filename.
+- `suffix=None` disables automatic filename changes.
+- Encryption appends the suffix when `replace_suffix=True`, unless the name
+  already ends with that suffix.
+- Decryption removes the suffix when it is present. If it is absent, the
+  filename is retained.
+- `replace_suffix=False` retains the source filename.
+- A destination collision is an error. The library never silently overwrites
+  an unrelated destination.
 
-### `in_place`: write directly to the original file
+The suffix never proves that file content is encrypted. Encryption is blocked
+only when the complete content verifies as an authenticated stream using the
+manager's current key. A file whose name has the suffix but whose content does
+not verify may still be encrypted. Decryption requires successful
+cryptographic verification regardless of the filename.
 
-This strategy reads and modifies the original file itself. It must not create
-a temporary file or a second filesystem output.
+## Authentication and status
 
-1. Open the original file for direct reading and writing.
-2. Read the input, either as a whole or in blocks.
-3. Transform the input.
-4. Write the transformed bytes directly to the original file.
-5. Set the final file length as required by the result.
+`manager.file.status.is_encrypted(path)` checks only the configured filename
+suffix. It does not inspect file content.
 
-Conceptually:
+`manager.file.status.verify_encrypted(path)` checks the complete SecretStream
+format: prefix, version, header, every authenticated segment, and the final
+authenticated tag. It consumes and discards plaintext in bounded memory; it
+does not create or publish a plaintext file.
 
-```text
-             +-------------------------------+
-             |                               |
-             v                               |
-original --READ--> input --CRYPTOGRAPHY--> output
-   ^                                       |
-   |                                       |
-   +--------------------WRITE---------------+
-```
+Malformed, truncated, unsupported, or unauthenticated content is reported as
+not verified by the public status operation. Operational filesystem errors
+such as permission and I/O failures remain errors and are not converted into
+a negative verification result.
 
-Properties and constraints:
+## Processing granularity
 
-- No temporary output file is created.
-- The original file is modified during the operation; there is no atomic
-  publication step.
-- An interruption, process termination, or I/O failure can leave the file
-  partially transformed or unusable.
-- The implementation must handle changes in output length. Authenticated
-  encryption adds framing and authentication overhead, while decryption
-  removes it.
-- A naive read-chunk/write-chunk loop is unsafe when writing can overwrite
-  bytes that have not yet been read. The implementation must prove that its
-  read/write ordering and buffering are safe for the selected format and
-  transformation.
-- Python append mode (`a` or `ab`) is not an overwrite mechanism: writes
-  are forced to the end of the file. Direct random-access modification would
-  require an appropriate read/write mode (for example, `r+b`) and explicit
-  control of offsets and final truncation.
-- This strategy must not be described as atomic or transactional.
+Processing granularity is independent of the filesystem publication strategy.
 
-This strategy is a distinct implementation target. It must not be treated as
-an alias for the current temporary-file-and-replacement implementation.
+The current SecretStream backend uses bounded segments
+(`CHUNK_SIZE = 64 * 1024`). It does not load an entire file into memory.
 
-## Processing modes: whole-file and block-based
-
-Processing mode is independent of the filesystem write strategy. Both
-`replace` and `in_place` may need to support whole-file or block-based
-processing, subject to the safety constraints of the selected strategy and
-cryptographic format.
-
-### Whole-file processing
-
-The implementation reads the complete input into memory, performs the
-transformation, and writes the resulting output.
-
-Potential advantages:
-
-- Fewer Python-level read/write iterations and fewer calls between Python and
-  the underlying I/O layer.
-- May be competitive for small files, where loop and per-block overhead can
-  be a meaningful fraction of total work.
-
-Costs and limitations:
-
-- Memory consumption grows with the input and output sizes.
-- Large allocations and copies can increase latency and memory pressure.
-- It is unsuitable as a general default for arbitrarily large files.
-- A whole-file buffer does not make direct in-place writing safe by itself;
-  the implementation must still account for the input/output size difference
-  and failure behavior.
-
-### Block-based processing
-
-The implementation reads, transforms, and writes bounded chunks.
-
-Potential advantages:
-
-- Memory use remains bounded independently of total file size.
-- Supports large files without loading their entire contents into memory.
-- Allows the implementation to control the trade-off between per-block
-  overhead and memory consumption.
-
-Costs and limitations:
-
+- Bounded processing keeps memory use independent of total file size.
 - Very small blocks increase loop iterations, I/O calls, and per-message
   cryptographic overhead.
-- Very large blocks increase memory use and may reduce the benefit of
-  streaming.
+- Very large blocks increase memory use and may not improve throughput.
 - Chunk boundaries, authentication tags, finalization, and truncation checks
-  must be handled by the cryptographic format.
+  are part of the cryptographic format and must be handled consistently by
+  both supported backends.
 
-## Configuration and performance policy
+Do not expose a public whole-file/block mode switch without benchmarks on
+representative small, medium, and large files. The safe bounded-memory mode
+remains the default.
 
-Processing granularity may be configurable, but it must not be confused with
-the filesystem strategy.
+## Responsibilities
 
-The current backend uses XChaCha20-Poly1305 SecretStream and processes data
-in bounded segments (`CHUNK_SIZE = 64 * 1024`). It is already block-based;
-it does not load an entire file into memory for the normal transformation
-path.
-
-Do not assume that a whole-file mode is inherently faster for small files or
-that larger blocks are always faster for large files. The likely trade-offs
-are:
-
-- Small files: whole-file processing may reduce Python-level iteration
-  overhead, but a small file may already fit in one segment, so the gain can
-  be negligible.
-- Large files: block-based processing is generally preferable for bounded
-  memory and predictable resource use. Increasing the block size may reduce
-  overhead, but eventually increases memory pressure and may not improve
-  throughput.
-- Storage speed, CPU throughput, cache behavior, cryptographic framing, and
-  implementation details all affect the result.
-
-Before exposing a public whole-file/block mode switch, benchmark representative
-small, medium, and large files on supported environments. Compare multiple
-block sizes (including the current 64 KiB baseline), measuring throughput,
-peak memory, and latency. Keep a safe bounded-memory default. If configuration
-is exposed, prefer a documented block-size setting or an automatic policy
-based on measured thresholds over a mode switch that promises a performance
-benefit without evidence.
-
-For `in_place`, performance tuning is secondary to proving that writes cannot
-destroy unread input and that the format can be safely transformed without a
-temporary file.
-
-## Implementation responsibilities
-
-- `fscryptography` owns cryptographic transformation and the file write
-  strategies.
-- `fsresource-tree` remains responsible for filesystem abstractions and
-  capability information; it does not own cryptographic transformations.
-- `rware` selects and orchestrates the strategies exposed by the libraries.
-
-The on-disk cryptographic format must remain independent of the selected
-filesystem write strategy.
+- `fscryptography` owns cryptographic transformation, content verification,
+  and publication of transformed files.
+- `fsresource-tree` remains independent of content cryptography and does not
+  participate in these operations.
+- `rware` orchestrates the libraries and consumes their public APIs.
