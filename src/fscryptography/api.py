@@ -484,6 +484,13 @@ class Manager:
 
     def _verify_encrypted(self, path: str | Path) -> bool:
         target = self._resolve_path(path)
+        # Verification is read-only. The backend authenticates the complete
+        # stream and checks the opened file's identity/metadata before and
+        # after reading. Holding the manager mutex protects the key, while
+        # avoiding a per-file cross-process lock file (and its fsync) keeps
+        # large directory scans practical. Atomic replace operations expose
+        # either the old or new inode; the path signature check in
+        # _verify_encrypted_locked rejects a path that changes during the read.
         with self._mutex:
             self._ensure_open()
             try:
@@ -501,11 +508,7 @@ class Manager:
                 ) from exc
             if not stat.S_ISREG(info.st_mode):
                 return False
-            stack = self._lock_resources((target,), "verify")
-            try:
-                return self._verify_encrypted_locked(target)
-            finally:
-                stack.close()
+            return self._verify_encrypted_locked(target)
 
     def _transform_replace(
         self,
