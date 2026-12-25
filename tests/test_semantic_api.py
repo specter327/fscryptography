@@ -400,3 +400,20 @@ def test_invalid_key_or_suffix_change_preserves_manager_configuration():
             manager.change_suffix("../invalid")
 
         assert manager.export_suffix() == Manager.DEFAULT_SUFFIX
+
+
+def test_verify_encrypted_does_not_create_per_file_lock(tmp_path, monkeypatch):
+    source = tmp_path / "document.bin"
+    source.write_bytes(b"verification without lock-file churn")
+    manager = Manager(key.generate())
+
+    def unexpected_lock(*args, **kwargs):
+        raise AssertionError("read-only verification must not acquire a file lock")
+
+    monkeypatch.setattr(manager, "_lock_resources", unexpected_lock)
+    try:
+        encrypted = manager.file.encrypt.replace(source)
+        assert manager.file.status.verify_encrypted(encrypted)
+        assert not manager.file.status.verify_encrypted(tmp_path / "missing.bin")
+    finally:
+        manager.close()
