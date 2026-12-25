@@ -410,9 +410,9 @@ def test_verify_encrypted_does_not_create_per_file_lock(tmp_path, monkeypatch):
     def unexpected_lock(*args, **kwargs):
         raise AssertionError("read-only verification must not acquire a file lock")
 
+    encrypted = manager.file.encrypt.replace(source)
     monkeypatch.setattr(manager, "_lock_resources", unexpected_lock)
     try:
-        encrypted = manager.file.encrypt.replace(source)
         assert manager.file.status.verify_encrypted(encrypted)
         assert not manager.file.status.verify_encrypted(tmp_path / "missing.bin")
     finally:
